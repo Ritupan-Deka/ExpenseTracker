@@ -1,241 +1,144 @@
-import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, ScrollView, StyleSheet, TouchableOpacity } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import Colors from './constants/Colors';
-import CommonStyles from './constants/CommonStyles';
-import SuccessToast from './components/SuccessToast';
-import ConfirmDialog from './components/ConfirmDialog';
+import Colors from '../constants/Colors';
+import CommonStyles from '../constants/CommonStyles';
+import ConfirmDialog from '../components/ConfirmDialog';
+import Header from '../components/Header';
+import SuccessToast from '../components/SuccessToast';
+import { updateData } from '../lib/storage';
+import { categoryOf, dayLabel, dayOf, formatMoney } from '../lib/summary';
+import { useData } from '../lib/useData';
 
 export default function EntryDetail() {
   const { entryId } = useLocalSearchParams();
-  const [entry, setEntry] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [toastVisible, setToastVisible] = useState(false);
-  const [toastMessage, setToastMessage] = useState('');
-  const [confirmVisible, setConfirmVisible] = useState(false);
   const router = useRouter();
-
-  useEffect(() => {
-    const fetchEntry = async () => {
-      try {
-        setLoading(true);
-        const stored = await AsyncStorage.getItem('entries');
-        const entries = stored && stored !== 'undefined' ? JSON.parse(stored) : [];
-        if (!Array.isArray(entries)) throw new Error('Invalid data format');
-        const found = entries.find((e) => e.id === entryId);
-        if (!found) {
-          setToastMessage('Entry not found');
-          setToastVisible(true);
-          router.back();
-          return;
-        }
-        setEntry(found);
-      } catch (error) {
-        setToastMessage('Failed to load entry');
-        setToastVisible(true);
-        console.error('Fetch entry error:', error);
-        router.back();
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchEntry();
-  }, [entryId, router]);
-
-  const handleDelete = async () => {
-    setConfirmVisible(true);
-  };
+  const { entries, loading, failed } = useData();
+  const [toastVisible, setToastVisible] = useState(false);
+  const [confirmVisible, setConfirmVisible] = useState(false);
+  const entry = entries.find((e) => e.id === entryId);
 
   const confirmDelete = async () => {
+    setConfirmVisible(false);
     try {
-      const stored = await AsyncStorage.getItem('entries');
-      let entries = stored && stored !== 'undefined' ? JSON.parse(stored) : [];
-      if (!Array.isArray(entries)) entries = [];
-
-      const entryToDelete = entries.find((e) => e.id === entryId);
-      if (!entryToDelete) {
-        setToastMessage('Entry not found');
-        setToastVisible(true);
-        setConfirmVisible(false);
-        return;
-      }
-
-      entries = entries.filter((e) => e.id !== entryId);
-      await AsyncStorage.setItem('entries', JSON.stringify(entries));
-
-      if (entryToDelete.isIncome) {
-        const storedIncome = await AsyncStorage.getItem('income');
-        const currentIncome = storedIncome ? parseFloat(storedIncome) : 0;
-        await AsyncStorage.setItem('income', (currentIncome - entryToDelete.amount).toString());
-      }
-
-      setToastMessage('Entry deleted!');
-      setToastVisible(true);
-      setConfirmVisible(false);
-      setTimeout(() => {
-        setToastVisible(false);
-        router.replace('/');
-      }, 1800);
+      await updateData((data) => ({ ...data, entries: data.entries.filter((e) => e.id !== entryId) }));
+      if (router.canGoBack()) router.back();
+      else router.replace('/');
     } catch (error) {
-      setToastMessage('Failed to delete entry');
       setToastVisible(true);
-      setConfirmVisible(false);
       console.error('Delete entry error:', error);
     }
   };
 
-  if (loading) return <Text style={styles.loading}>Loading...</Text>;
-  if (!entry) return <Text style={styles.error}>Entry not found</Text>;
+  let message = '';
+  if (loading) message = 'Loading...';
+  else if (failed) message = 'Your saved entries could not be read. Nothing has been changed.';
+  else if (!entry) message = 'This entry no longer exists.';
 
   return (
-    <View style={styles.container}>
-      <SuccessToast visible={toastVisible} message={toastMessage} onHide={() => setToastVisible(false)} />
+    <View style={styles.screen}>
+      <SuccessToast visible={toastVisible} message="Failed to delete entry" isError onHide={() => setToastVisible(false)} />
       <ConfirmDialog
         visible={confirmVisible}
         message="Are you sure you want to delete this entry?"
         onConfirm={confirmDelete}
         onCancel={() => setConfirmVisible(false)}
       />
-      <Text style={styles.title}>Entry Details</Text>
-
-      <View style={[styles.detailCard, { borderLeftColor: entry.isIncome ? Colors.success : Colors.error }]}>
-        <View style={styles.detailRowAmount}>
-          <View>
-            <Text style={styles.label}>Description</Text>
-            <Text style={styles.value}>{entry.description}</Text>
+      <Header title={entry?.isIncome ? 'Income' : 'Expense'} back="chevron-back" />
+      {message ? (
+        <Text style={CommonStyles.emptyText}>{message}</Text>
+      ) : (
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
+          <Text style={styles.name}>{entry.description}</Text>
+          <Text style={[styles.amount, entry.isIncome && styles.income]}>
+            {entry.isIncome ? '+' : ''}{formatMoney(entry.amount)}
+          </Text>
+          <View style={styles.row}>
             <Text style={styles.label}>Date</Text>
-            <Text style={styles.value}>{new Date(entry.date).toLocaleDateString()}</Text>
-            <Text style={styles.type}>{entry.isIncome ? 'Income' : 'Expense'}</Text>
+            <Text style={styles.value}>{dayLabel(dayOf(entry))}</Text>
           </View>
-          <View style={styles.amountRightContainer}>
-            <Text style={[styles.amount, { color: entry.isIncome ? Colors.success : Colors.error }]}>
-              {entry.isIncome ? '+' : '-'}₹{entry.amount.toFixed(2)}
-            </Text>
-          </View>
-        </View>
-      </View>
-
-      <View style={styles.buttonContainer}>
-        <TouchableOpacity
-          style={[styles.button, styles.editButton]}
-          onPress={() => router.push({ pathname: '/add-entry', params: { entryId } })}
-        >
-          <Text style={styles.buttonText}>Edit</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.button, styles.deleteButton]}
-          onPress={handleDelete}
-        >
-          <Text style={styles.buttonText}>Delete</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.button, styles.backButton]}
-          onPress={() => router.back()}
-        >
-          <Text style={[styles.buttonText, styles.backButtonText]}>Back</Text>
-        </TouchableOpacity>
-      </View>
+          {!entry.isIncome && (
+            <View style={styles.row}>
+              <Text style={styles.label}>Category</Text>
+              <Text style={styles.value}>{categoryOf(entry)}</Text>
+            </View>
+          )}
+          {entry.auto && (
+            <View style={styles.row}>
+              <Text style={styles.label}>Added by</Text>
+              <Text style={styles.value}>Repeating entry</Text>
+            </View>
+          )}
+          <TouchableOpacity
+            role="button"
+            style={[CommonStyles.button, styles.edit]}
+            onPress={() => router.push({ pathname: '/add-entry', params: { entryId } })}
+          >
+            <Text style={CommonStyles.buttonText}>Edit</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            role="button"
+            style={styles.textButton}
+            onPress={() => router.push({ pathname: '/add-entry', params: { repeatId: entryId } })}
+          >
+            <Text style={CommonStyles.linkText}>Add this again today</Text>
+          </TouchableOpacity>
+          <TouchableOpacity role="button" style={styles.textButton} onPress={() => setConfirmVisible(true)}>
+            <Text style={[CommonStyles.linkText, styles.delete]}>Delete</Text>
+          </TouchableOpacity>
+        </ScrollView>
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    ...CommonStyles.container,
-    paddingTop: 48,
+  screen: {
+    flex: 1,
   },
-  title: {
-    ...CommonStyles.title,
+  content: {
+    padding: 20,
   },
-  detailCard: {
-    ...CommonStyles.card,
-    borderLeftWidth: 4,
-    marginVertical: 0,
-    width: '100%',
-    alignSelf: 'center',
-    paddingHorizontal: 0,
-    paddingVertical: 0,
-    minHeight: 0,
-  },
-  detailRowAmount: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    width: '100%',
-    padding: 16,
-  },
-  amountRightContainer: {
-    alignItems: 'flex-end',
-    justifyContent: 'flex-start',
-    minWidth: 100,
-  },
-  amountContainer: {
-    alignItems: 'center',
-    marginBottom: 24,
-    paddingBottom: 24,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
+  name: {
+    fontSize: 18,
+    color: Colors.secondary,
   },
   amount: {
-    fontSize: 36,
+    marginBottom: 20,
+    fontSize: 40,
     fontWeight: '700',
-    marginBottom: 8,
-  },
-  type: {
-    fontSize: 18,
-    color: Colors.secondary,
-  },
-  detailRow: {
-    marginBottom: 16,
-  },
-  label: {
-    ...CommonStyles.label,
-    marginBottom: 4,
-  },
-  value: {
-    fontSize: 18,
+    letterSpacing: -1,
     color: Colors.text,
   },
-  buttonContainer: {
+  income: {
+    color: Colors.success,
+  },
+  row: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginTop: 24,
+    paddingVertical: 14,
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
   },
-  button: {
-    ...CommonStyles.button,
-    flex: 1,
-    marginHorizontal: 8,
-  },
-  editButton: {
-    backgroundColor: Colors.accent,
-  },
-  deleteButton: {
-    backgroundColor: Colors.error,
-  },
-  backButton: {
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  buttonText: {
-    ...CommonStyles.buttonText,
-  },
-  backButtonText: {
-    color: Colors.text,
-  },
-  loading: {
-    fontSize: 18,
-    textAlign: 'center',
-    marginTop: 40,
+  label: {
+    fontSize: 16,
     color: Colors.secondary,
   },
-  error: {
-    fontSize: 18,
-    textAlign: 'center',
-    marginTop: 40,
+  value: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: Colors.text,
+  },
+  edit: {
+    marginTop: 20,
+    marginBottom: 8,
+  },
+  textButton: {
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  delete: {
     color: Colors.error,
   },
 });

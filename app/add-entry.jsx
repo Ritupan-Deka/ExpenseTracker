@@ -1,108 +1,162 @@
 import 'react-native-get-random-values';
-import React, { useState, useEffect } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, Platform } from 'react-native';
+import React, { useState, useEffect, useRef } from 'react';
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, Platform, ScrollView } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { v4 as uuidv4 } from 'uuid';
-import Colors from './constants/Colors';
-import CommonStyles from './constants/CommonStyles';
-import SuccessToast from './components/SuccessToast';
+import Colors from '../constants/Colors';
+import CommonStyles from '../constants/CommonStyles';
+import Chips from '../components/Chips';
+import Header from '../components/Header';
+import SuccessToast from '../components/SuccessToast';
+import { guessCategory } from '../lib/categories';
+import { loadData, updateData } from '../lib/storage';
+import { CATEGORIES, categoryOf, parseAmount, toDateInput, usualEntries } from '../lib/summary';
+
+const yesterday = () => {
+  const date = new Date();
+  date.setDate(date.getDate() - 1);
+  return date;
+};
+
+const REPEATS = { Never: '', 'Every week': 'week', 'Every month': 'month' };
 
 export default function AddEntryScreen() {
-  const { entryId } = useLocalSearchParams();
+  const { entryId, repeatId, every: startEvery } = useLocalSearchParams();
+  const isEditing = !!entryId;
+  const [history, setHistory] = useState([]);
   const [amount, setAmount] = useState('');
   const [description, setDescription] = useState('');
+  const [category, setCategory] = useState('Other');
+  const [categoryPicked, setCategoryPicked] = useState(false);
+  const [every, setEvery] = useState(startEvery === 'month' ? 'month' : '');
   const [date, setDate] = useState(new Date());
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [isIncome, setIsIncome] = useState(false);
-  const [isEditing, setIsEditing] = useState(!!entryId);
   const [toastVisible, setToastVisible] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
+  const [toastIsError, setToastIsError] = useState(true);
+  const saving = useRef(false);
+  const filledAmount = useRef('');
+  const amountInput = useRef(null);
   const router = useRouter();
 
-  useEffect(() => {
-    if (entryId) {
-      const loadEntry = async () => {
-        try {
-          const stored = await AsyncStorage.getItem('entries');
-          const entries = stored && stored !== 'undefined' ? JSON.parse(stored) : [];
-          if (!Array.isArray(entries)) throw new Error('Invalid data format');
-          const entry = entries.find((e) => e.id === entryId);
-          if (entry) {
-            setAmount(entry.amount.toString());
-            setDescription(entry.description);
-            setDate(new Date(entry.date || Date.now()));
-            setIsIncome(entry.isIncome);
-          } else {
-            setToastMessage('Entry not found');
-            setToastVisible(true);
-            router.back();
-          }
-        } catch (error) {
-          setToastMessage('Failed to load entry');
-          setToastVisible(true);
-          console.error('Load entry error:', error);
-        }
-      };
-      loadEntry();
-    }
-  }, [entryId, router]);
+  const showError = (message) => {
+    setToastIsError(true);
+    setToastMessage(message);
+    setToastVisible(true);
+  };
 
-  const handleSave = async () => {
-    const parsedAmount = parseFloat(amount);
+  useEffect(() => {
+    const loadEntry = async () => {
+      try {
+        const { entries } = await loadData();
+        setHistory(entries);
+        const sourceId = entryId || repeatId;
+        if (!sourceId) return;
+        const entry = entries.find((e) => e.id === sourceId);
+        if (!entry) {
+          showError('Entry not found');
+          return;
+        }
+        setAmount(entry.amount.toString());
+        setDescription(entry.description);
+        setCategory(categoryOf(entry));
+        setCategoryPicked(true);
+        if (entryId) setDate(new Date(entry.date || Date.now()));
+        setIsIncome(entry.isIncome);
+      } catch (error) {
+        showError('Failed to read your saved entries');
+        console.error('Load entry error:', error);
+      }
+    };
+    loadEntry();
+  }, [entryId, repeatId]);
+
+  const usual = isEditing ? [] : usualEntries(history, isIncome, description);
+  const usualNames = usual.map((entry) => entry.description);
+
+  const describe = (text) => {
+    setDescription(text);
+    if (!categoryPicked) setCategory(guessCategory(text, history));
+  };
+
+  const pickCategory = (name) => {
+    setCategory(name);
+    setCategoryPicked(true);
+  };
+
+  const fillFrom = (name) => {
+    const entry = usual.find((e) => e.description === name);
+    setDescription(entry.description);
+    setCategory(categoryOf(entry));
+    if (!amount || amount === filledAmount.current) {
+      filledAmount.current = entry.amount.toString();
+      setAmount(filledAmount.current);
+    }
+  };
+
+  const today = toDateInput(new Date());
+  const quickDate = { [today]: 'Today', [toDateInput(yesterday())]: 'Yesterday' }[toDateInput(date)];
+
+  const handleSave = async (addAnother) => {
+    if (saving.current) return;
+    const parsedAmount = parseAmount(amount);
+    if (!parsedAmount) {
+      showError('Enter an amount like 250 or 99.50');
+      return;
+    }
     if (!description.trim()) {
-      setToastMessage('Please enter a description');
-      setToastVisible(true);
+      showError('Please enter a description');
       return;
     }
-    if (!amount || isNaN(parsedAmount) || parsedAmount <= 0) {
-      setToastMessage('Please enter a valid amount');
-      setToastVisible(true);
+    if (toDateInput(date) > toDateInput(new Date())) {
+      showError('Date cannot be in the future');
       return;
     }
+    saving.current = true;
     try {
-      const newEntry = {
-        id: isEditing ? entryId : uuidv4(),
+      const id = isEditing ? entryId : uuidv4();
+      const details = {
         amount: parsedAmount,
         description: description.trim(),
-        date: date.toISOString(),
+        category: isIncome ? undefined : category,
         isIncome,
-        createdAt: Date.now(),
       };
-
-      const storedEntries = await AsyncStorage.getItem('entries');
-      let entries = storedEntries && storedEntries !== 'undefined' ? JSON.parse(storedEntries) : [];
-      if (!Array.isArray(entries)) entries = [];
-
-      if (isEditing) {
-        const oldEntry = entries.find(e => e.id === entryId);
-        if (oldEntry && oldEntry.isIncome) {
-          const storedIncome = await AsyncStorage.getItem('income');
-          const currentIncome = storedIncome ? parseFloat(storedIncome) : 0;
-          await AsyncStorage.setItem('income', (currentIncome - oldEntry.amount).toString());
+      const updated = await updateData((data) => {
+        if (isEditing) {
+          if (!data.entries.some((e) => e.id === id)) throw new Error('Entry not found');
+          return {
+            ...data,
+            entries: data.entries.map((e) => (e.id === id ? { ...e, ...details, date: date.toISOString() } : e)),
+          };
         }
-        entries = entries.map((e) => (e.id === entryId ? newEntry : e));
-      } else {
-        entries.push(newEntry);
-      }
+        return {
+          entries: [...data.entries, { id, ...details, date: date.toISOString(), createdAt: Date.now() }],
+          repeats: every
+            ? [...data.repeats, { id, ...details, every, startDay: toDateInput(date), count: 1 }]
+            : data.repeats,
+        };
+      });
 
-      if (isIncome) {
-        const storedIncome = await AsyncStorage.getItem('income');
-        const currentIncome = storedIncome ? parseFloat(storedIncome) : 0;
-        await AsyncStorage.setItem('income', (currentIncome + parsedAmount).toString());
-      }
-
-      await AsyncStorage.setItem('entries', JSON.stringify(entries));
+      setToastIsError(false);
       setToastMessage(isEditing ? 'Entry updated!' : 'Entry added!');
       setToastVisible(true);
-      setTimeout(() => {
-        setToastVisible(false);
-        router.replace('/');
-      }, 1800);
+      if (addAnother) {
+        setHistory(updated.entries);
+        setAmount('');
+        setDescription('');
+        setCategory('Other');
+        setCategoryPicked(false);
+        setEvery('');
+        saving.current = false;
+        amountInput.current?.focus();
+        return;
+      }
+      setTimeout(() => (router.canGoBack() ? router.back() : router.replace('/')), 700);
     } catch (error) {
-      setToastMessage('Failed to save entry');
-      setToastVisible(true);
+      saving.current = false;
+      showError('Failed to save entry');
       console.error('Save entry error:', error);
     }
   };
@@ -115,106 +169,172 @@ export default function AddEntryScreen() {
   };
 
   return (
-    <View style={styles.container}>
-      <SuccessToast visible={toastVisible} message={toastMessage} onHide={() => setToastVisible(false)} />
-      <Text style={styles.title}>{isEditing ? 'Edit Entry' : 'Add New Entry'}</Text>
-
-      <View style={styles.typeContainer}>
-        <TouchableOpacity
-          style={[styles.typeButton, !isIncome && styles.typeButtonActive]}
-          onPress={() => setIsIncome(false)}
-        >
-          <Text style={[
-            styles.typeButtonText,
-            !isIncome && styles.typeButtonTextActive
-          ]}>Expense</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.typeButton, isIncome && styles.typeButtonActive]}
-          onPress={() => setIsIncome(true)}
-        >
-          <Text style={[
-            styles.typeButtonText,
-            isIncome && styles.typeButtonTextActive
-          ]}>Income</Text>
-        </TouchableOpacity>
-      </View>
-
-      <Text style={styles.label}>Amount</Text>
-      <TextInput
-        placeholder="Enter amount"
-        keyboardType="numeric"
-        value={amount}
-        onChangeText={setAmount}
-        style={styles.input}
-        accessibilityLabel="Entry amount"
-      />
-
-      <Text style={styles.label}>Description</Text>
-      <TextInput
-        placeholder="Enter description"
-        value={description}
-        onChangeText={setDescription}
-        style={styles.input}
-        accessibilityLabel="Entry description"
-      />
-
-      <Text style={styles.label}>Date</Text>
-      <TouchableOpacity
-        style={styles.dateButton}
-        onPress={() => setShowDatePicker(true)}
+    <View style={styles.screen}>
+      <SuccessToast visible={toastVisible} message={toastMessage} isError={toastIsError} onHide={() => setToastVisible(false)} />
+      <Header title={isEditing ? 'Edit entry' : 'Add entry'} back="close" />
+      <ScrollView showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
       >
-        <Text style={styles.dateText}>{date.toLocaleDateString()}</Text>
-      </TouchableOpacity>
+        <View style={styles.typeContainer} role="radiogroup" aria-label="Entry type">
+          <TouchableOpacity
+            role="radio"
+            aria-checked={!isIncome}
+            style={[styles.typeButton, !isIncome && styles.typeButtonActive]}
+            onPress={() => setIsIncome(false)}
+          >
+            <Text style={[
+              styles.typeButtonText,
+              !isIncome && styles.typeButtonTextActive
+            ]}>Expense</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            role="radio"
+            aria-checked={isIncome}
+            style={[styles.typeButton, isIncome && styles.typeButtonActive]}
+            onPress={() => setIsIncome(true)}
+          >
+            <Text style={[
+              styles.typeButtonText,
+              isIncome && styles.typeButtonTextActive
+            ]}>Income</Text>
+          </TouchableOpacity>
+        </View>
 
-      {showDatePicker && (
-        <DateTimePicker
-          value={date}
-          mode="date"
-          display="default"
-          onChange={onDateChange}
-          maximumDate={new Date()}
+        {usual.length > 0 && (
+          <>
+            <Text style={styles.label}>Tap to fill in</Text>
+            <Chips label="Fill in from past entries" options={usualNames} value={description} onChange={fillFrom} />
+          </>
+        )}
+
+        <Text style={styles.label}>Amount</Text>
+        <TextInput
+          ref={amountInput}
+          autoFocus={!isEditing}
+          placeholder="₹0"
+          placeholderTextColor={Colors.secondary}
+          keyboardType="decimal-pad"
+          maxLength={15}
+          value={amount}
+          onChangeText={setAmount}
+          style={styles.amount}
+          accessibilityLabel="Entry amount"
         />
-      )}
 
-      <View style={styles.buttonContainer}>
-        <TouchableOpacity
-          style={[styles.button, styles.cancelButton]}
-          onPress={() => router.back()}
-        >
-          <Text style={[styles.typeButtonText, styles.cancelButtonText]}>Cancel</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.button}
-          onPress={handleSave}
-        >
-          <Text style={styles.typeButtonTextActive}>{isEditing ? 'Update' : 'Save'}</Text>
-        </TouchableOpacity>
-      </View>
+        <Text style={styles.label}>Description</Text>
+        <TextInput
+          placeholder="What was it for?"
+          placeholderTextColor={Colors.secondary}
+          value={description}
+          onChangeText={describe}
+          style={styles.input}
+          accessibilityLabel="Entry description"
+        />
+
+        {!isIncome && (
+          <>
+            <Text style={styles.label}>{!categoryPicked && category !== 'Other' ? 'Category, chosen for you' : 'Category'}</Text>
+            <Chips label="Category" options={CATEGORIES} value={category} onChange={pickCategory} />
+          </>
+        )}
+
+        <Text style={styles.label}>Date</Text>
+        <Chips
+          label="Quick date"
+          options={['Today', 'Yesterday']}
+          value={quickDate}
+          onChange={(option) => setDate(option === 'Today' ? new Date() : yesterday())}
+        />
+        {Platform.OS === 'web' ? (
+          <input
+            type="date"
+            aria-label="Entry date"
+            value={toDateInput(date)}
+            max={toDateInput(new Date())}
+            onChange={(e) => e.target.value && setDate(new Date(`${e.target.value}T12:00`))}
+            style={StyleSheet.flatten([styles.dateButton, styles.dateText, styles.webDate])}
+          />
+        ) : (
+          <TouchableOpacity
+            style={styles.dateButton}
+            onPress={() => setShowDatePicker(true)}
+          >
+            <Text style={styles.dateText}>{date.toLocaleDateString()}</Text>
+          </TouchableOpacity>
+        )}
+
+        {showDatePicker && (
+          <DateTimePicker
+            value={date}
+            mode="date"
+            display="default"
+            onChange={onDateChange}
+            maximumDate={new Date()}
+          />
+        )}
+
+        {!isEditing && (
+          <>
+            <Text style={styles.label}>Repeat</Text>
+            <Chips
+              label="Repeat"
+              options={Object.keys(REPEATS)}
+              value={Object.keys(REPEATS).find((name) => REPEATS[name] === every)}
+              onChange={(name) => setEvery(REPEATS[name])}
+            />
+          </>
+        )}
+
+        <View style={styles.buttonContainer}>
+          <TouchableOpacity
+            role="button"
+            style={CommonStyles.button}
+            onPress={() => handleSave(false)}
+          >
+            <Text style={CommonStyles.buttonText}>{isEditing ? 'Update' : 'Save'}</Text>
+          </TouchableOpacity>
+        </View>
+        {!isEditing && (
+          <TouchableOpacity role="button" style={styles.anotherButton} onPress={() => handleSave(true)}>
+            <Text style={styles.anotherText}>Save and add another</Text>
+          </TouchableOpacity>
+        )}
+      </ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    ...CommonStyles.container,
-    paddingTop: 48,
+  screen: {
+    flex: 1,
   },
-  title: {
-    ...CommonStyles.title,
+  content: {
+    padding: 20,
+    paddingBottom: 40,
+  },
+  amount: {
+    marginBottom: 16,
+    paddingVertical: 4,
+    borderBottomWidth: 2,
+    borderBottomColor: Colors.accent,
+    fontSize: 36,
+    fontWeight: '700',
+    color: Colors.text,
   },
   typeContainer: {
     flexDirection: 'row',
     marginBottom: 24,
     backgroundColor: Colors.surface,
-    borderRadius: 8,
+    borderRadius: 24,
     padding: 4,
   },
   typeButton: {
     flex: 1,
     paddingVertical: 12,
     alignItems: 'center',
-    borderRadius: 6,
+    borderRadius: 20,
   },
   typeButtonActive: {
     backgroundColor: Colors.accent,
@@ -240,22 +360,22 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: Colors.text,
   },
+  webDate: {
+    fontFamily: 'system-ui',
+    borderStyle: 'solid',
+  },
   buttonContainer: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 24,
+    marginTop: 8,
   },
-  button: {
-    ...CommonStyles.button,
-    flex: 1,
-    marginHorizontal: 8,
+  anotherButton: {
+    minHeight: 48,
+    marginTop: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  cancelButton: {
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
+  anotherText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: Colors.accent,
   },
-  cancelButtonText: {
-    color: Colors.text,
-  }
 });

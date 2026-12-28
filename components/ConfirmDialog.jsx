@@ -23,17 +23,17 @@ export default function ConfirmDialog({ visible, message, onConfirm, onCancel })
     }, [visible]);
 
     return (
-        <Modal transparent visible={visible} animationType="fade">
+        <Modal transparent visible={visible} animationType="fade" onRequestClose={onCancel}>
             <Animated.View style={[styles.overlay, { opacity }]}>
                 <View style={styles.dialog}>
                     <Ionicons name="alert-circle" size={36} color={Colors.error} style={styles.icon} />
                     <Text style={styles.title}>Confirm Delete</Text>
                     <Text style={styles.message}>{message}</Text>
                     <View style={styles.actions}>
-                        <TouchableOpacity style={[styles.button, styles.cancel]} onPress={onCancel}>
+                        <TouchableOpacity role="button" style={[styles.button, styles.cancel]} onPress={onCancel}>
                             <Text style={[styles.buttonText, styles.cancelText]}>Cancel</Text>
                         </TouchableOpacity>
-                        <TouchableOpacity style={[styles.button, styles.confirm]} onPress={onConfirm}>
+                        <TouchableOpacity role="button" style={[styles.button, styles.confirm]} onPress={onConfirm}>
                             <Text style={styles.buttonText}>Delete</Text>
                         </TouchableOpacity>
                     </View>
