@@ -3,26 +3,37 @@ import { View, TouchableOpacity, StyleSheet } from 'react-native';
 import { Tabs, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import Colors from '../../constants/Colors';
+import { useTheme } from '../../lib/themeContext';
 
 const tab = (title, icon) => ({
   title,
-  tabBarIcon: ({ focused, color }) => <Ionicons name={focused ? icon : `${icon}-outline`} size={24} color={color} />,
+  tabBarIcon: ({ focused, color }) => (
+    <Ionicons name={focused ? icon : `${icon}-outline`} size={22} color={color} />
+  ),
 });
 
 export default function TabLayout() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { theme } = useTheme();
+
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: Colors.accent,
-        tabBarInactiveTintColor: Colors.secondary,
+        tabBarActiveTintColor: theme.accent,
+        tabBarInactiveTintColor: theme.secondary,
         tabBarLabelPosition: 'below-icon',
-        tabBarStyle: { height: 72 + insets.bottom, paddingTop: 6, paddingBottom: insets.bottom + 6 },
-        tabBarLabelStyle: { fontSize: 12, lineHeight: 17, fontWeight: '600' },
-        sceneStyle: { backgroundColor: Colors.background },
+        tabBarStyle: {
+          height: 68 + insets.bottom,
+          paddingTop: 6,
+          paddingBottom: insets.bottom + 6,
+          backgroundColor: theme.tabBar,
+          borderTopColor: theme.border,
+          borderTopWidth: 1,
+        },
+        tabBarLabelStyle: { fontSize: 11, lineHeight: 15, fontWeight: '600' },
+        sceneStyle: { backgroundColor: theme.background },
       }}
     >
       <Tabs.Screen name="index" options={tab('Home', 'home')} />
@@ -33,8 +44,13 @@ export default function TabLayout() {
           title: 'Add',
           tabBarButton: () => (
             <View style={styles.addSlot}>
-              <TouchableOpacity role="button" aria-label="Add entry" style={styles.add} onPress={() => router.push('/add-entry')}>
-                <Ionicons name="add" size={32} color={Colors.text} />
+              <TouchableOpacity
+                role="button"
+                aria-label="Add entry"
+                style={[styles.add, { backgroundColor: theme.accent, borderColor: theme.background }]}
+                onPress={() => router.push('/add-entry')}
+              >
+                <Ionicons name="add" size={28} color={theme.onAccent} />
               </TouchableOpacity>
             </View>
           ),
@@ -52,14 +68,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   add: {
-    width: 60,
-    height: 60,
-    marginTop: -26,
-    borderRadius: 30,
+    width: 56,
+    height: 56,
+    marginTop: -22,
+    borderRadius: 28,
     borderWidth: 4,
-    borderColor: Colors.background,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Colors.highlight,
   },
 });

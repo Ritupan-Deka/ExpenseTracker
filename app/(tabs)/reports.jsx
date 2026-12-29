@@ -1,19 +1,23 @@
 import React, { useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
-import Colors from '../../constants/Colors';
-import CommonStyles from '../../constants/CommonStyles';
+import { Ionicons } from '@expo/vector-icons';
 import Bars from '../../components/Bars';
 import { CategoryIcon } from '../../components/EntryRow';
 import Header from '../../components/Header';
 import MonthSwitch from '../../components/MonthSwitch';
+import { getCategoryColor } from '../../constants/Theme';
+import { computeSafeToSpend, noSpendStreak } from '../../lib/forecast';
 import { dayOf, formatMoney, monthName, shiftMonth, toDateInput, totals } from '../../lib/summary';
+import { useTheme } from '../../lib/themeContext';
 import { useData } from '../../lib/useData';
 
 export default function ReportsScreen() {
   const router = useRouter();
-  const { entries, loading, failed } = useData();
-  const thisMonth = toDateInput(new Date()).slice(0, 7);
+  const { theme } = useTheme();
+  const { entries, repeats, budget, loading, failed } = useData();
+  const today = toDateInput(new Date());
+  const thisMonth = today.slice(0, 7);
   const [month, setMonth] = useState(thisMonth);
 
   const totalsFor = (name) => totals(entries.filter((entry) => dayOf(entry).startsWith(name)));
@@ -25,76 +29,130 @@ export default function ReportsScreen() {
   const months = [5, 4, 3, 2, 1, 0].map((back) => shiftMonth(lastShown, -back));
   const spent = months.map((name) => totalsFor(name).expenses);
   const saved = current.income - current.expenses;
+  const streak = noSpendStreak(entries, today);
+  const forecast = computeSafeToSpend({ entries, repeats, budget, today });
+
+  const prevCatMap = Object.fromEntries(previous.byCategory);
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { backgroundColor: theme.background }]}>
       <Header title="Reports">
         <MonthSwitch month={month} onChange={setMonth} />
       </Header>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
-        {failed && <Text role="alert" style={styles.failed}>Your saved entries could not be read. Nothing has been changed.</Text>}
-        <View style={styles.line}>
-          <Text style={styles.lineLabel}>Spent</Text>
-          <Text style={styles.lineAmount}>{formatMoney(current.expenses)}</Text>
-        </View>
-        <View style={styles.line}>
-          <Text style={styles.lineLabel}>Income</Text>
-          <Text style={[styles.lineAmount, styles.income]}>{formatMoney(current.income)}</Text>
-        </View>
-        <View style={[styles.line, styles.lineTotal]}>
-          <Text style={styles.lineLabel}>{saved < 0 ? 'Overspent' : 'Left over'}</Text>
-          <Text style={[styles.lineAmount, saved < 0 && styles.negative]}>{formatMoney(Math.abs(saved))}</Text>
-        </View>
-        {previous.expenses > 0 && difference !== 0 && (
-          <Text style={styles.compare}>
-            {formatMoney(Math.abs(difference))} {difference > 0 ? 'more' : 'less'} than {month === thisMonth ? 'all of ' : ''}{monthName(previousMonth)}
+        {failed && (
+          <Text role="alert" style={[styles.failed, { color: theme.error }]}>
+            Your saved entries could not be read. Nothing has been changed.
           </Text>
         )}
 
-        <Text role="heading" style={[CommonStyles.section, styles.section]}>Six months</Text>
-        <Bars
-          values={spent}
-          active={months.indexOf(month)}
-          height={120}
-          gap={14}
-          color="#B9BAE3"
-          activeColor={Colors.accent}
-          labels={months.map((name, index) => ({
-            short: monthName(name, 'short'),
-            full: `${monthName(name)}, ${formatMoney(spent[index])} spent`,
-          }))}
-          onPress={(index) => setMonth(months[index])}
-        />
+        {/* Summary card */}
+        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <View style={styles.line}>
+            <Text style={[styles.lineLabel, { color: theme.secondary }]}>True spent</Text>
+            <Text style={[styles.lineAmount, { color: theme.text }]}>{formatMoney(current.expenses)}</Text>
+          </View>
+          <View style={styles.line}>
+            <Text style={[styles.lineLabel, { color: theme.secondary }]}>Income</Text>
+            <Text style={[styles.lineAmount, { color: theme.success }]}>{formatMoney(current.income)}</Text>
+          </View>
+          <View style={[styles.line, styles.lineTotal, { borderTopColor: theme.border }]}>
+            <Text style={[styles.lineLabel, { color: theme.secondary }]}>
+              {saved < 0 ? 'Overspent' : 'Left over'}
+            </Text>
+            <Text style={[styles.lineAmount, { color: saved < 0 ? theme.error : theme.accent }]}>
+              {formatMoney(Math.abs(saved))}
+            </Text>
+          </View>
+          {previous.expenses > 0 && difference !== 0 && (
+            <Text style={[styles.compare, { color: theme.secondary }]}>
+              {formatMoney(Math.abs(difference))} {difference > 0 ? 'more' : 'less'} than{' '}
+              {month === thisMonth ? 'all of ' : ''}
+              {monthName(previousMonth)}
+            </Text>
+          )}
+        </View>
 
-        <Text role="heading" style={[CommonStyles.section, styles.section]}>Where it went</Text>
-        {current.byCategory.map(([name, amount]) => {
-          const share = Math.round((amount / current.expenses) * 100);
-          return (
-            <TouchableOpacity
-              key={name}
-              role="link"
-              accessibilityLabel={`${name}, ${formatMoney(amount)}, ${share}% of spending`}
-              style={styles.category}
-              onPress={() => router.navigate({ pathname: '/activity', params: { month, type: 'Expense', search: name } })}
-            >
-              <CategoryIcon entry={{ category: name }} />
-              <View style={styles.categoryDetails}>
-                <View style={styles.categoryRow}>
-                  <Text style={styles.categoryName}>
-                    {name} <Text style={styles.categoryShare}>({share}%)</Text>
-                  </Text>
-                  <Text style={styles.categoryName}>{formatMoney(amount)}</Text>
-                </View>
-                <View style={styles.track}>
-                  <View style={[styles.bar, { width: `${(amount / current.expenses) * 100}%` }]} />
-                </View>
-              </View>
-            </TouchableOpacity>
-          );
-        })}
-        {!loading && !failed && current.byCategory.length === 0 && (
-          <Text style={styles.none}>No spending in {monthName(month)}.</Text>
+        {/* Forward-looking forecast + no-spend streak */}
+        {month === thisMonth && (
+          <View style={styles.metricsRow}>
+            <View style={[styles.metricCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+              <Ionicons name="trending-up" size={18} color={theme.accent} />
+              <Text style={[styles.metricLabel, { color: theme.secondary }]}>Projected end</Text>
+              <Text style={[styles.metricValue, { color: theme.text }]}>
+                {formatMoney(forecast.projectedMonthEnd)}
+              </Text>
+            </View>
+            <View style={[styles.metricCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+              <Ionicons name="flame" size={18} color={theme.highlight} />
+              <Text style={[styles.metricLabel, { color: theme.secondary }]}>No-spend streak</Text>
+              <Text style={[styles.metricValue, { color: theme.text }]}>
+                {streak} {streak === 1 ? 'day' : 'days'}
+              </Text>
+            </View>
+          </View>
         )}
+
+        {/* 6-month trend */}
+        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <Text role="heading" style={[styles.sectionTitle, { color: theme.text }]}>Six months</Text>
+          <Bars
+            values={spent}
+            active={months.indexOf(month)}
+            height={110}
+            gap={12}
+            color={theme.barMuted}
+            activeColor={theme.accent}
+            labels={months.map((name, index) => ({
+              short: monthName(name, 'short'),
+              full: `${monthName(name)}, ${formatMoney(spent[index])} spent`,
+            }))}
+            onPress={(index) => setMonth(months[index])}
+          />
+        </View>
+
+        {/* Category breakdown */}
+        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <Text role="heading" style={[styles.sectionTitle, { color: theme.text }]}>Where it went</Text>
+          {current.byCategory.map(([name, amount]) => {
+            const share = Math.round((amount / current.expenses) * 100);
+            const palette = getCategoryColor(name, theme.isDark);
+            const prevAmt = prevCatMap[name] || 0;
+            const deltaPct = prevAmt > 0 ? Math.round(((amount - prevAmt) / prevAmt) * 100) : null;
+            return (
+              <TouchableOpacity
+                key={name}
+                role="link"
+                accessibilityLabel={`${name}, ${formatMoney(amount)}, ${share}% of spending`}
+                style={styles.category}
+                onPress={() => router.navigate({ pathname: '/activity', params: { month, type: 'Expense', search: name } })}
+              >
+                <CategoryIcon entry={{ category: name }} />
+                <View style={styles.categoryDetails}>
+                  <View style={styles.categoryRow}>
+                    <Text style={[styles.categoryName, { color: theme.text }]}>
+                      {name} <Text style={{ color: theme.secondary, fontSize: 13 }}>({share}%)</Text>
+                    </Text>
+                    <View style={styles.rightMeta}>
+                      {deltaPct !== null && deltaPct !== 0 && (
+                        <Text style={[styles.delta, { color: deltaPct > 0 ? theme.error : theme.success }]}>
+                          {deltaPct > 0 ? '↑' : '↓'}{Math.abs(deltaPct)}%
+                        </Text>
+                      )}
+                      <Text style={[styles.categoryAmt, { color: theme.text }]}>{formatMoney(amount)}</Text>
+                    </View>
+                  </View>
+                  <View style={[styles.track, { backgroundColor: theme.surfaceAlt }]}>
+                    <View style={[styles.bar, { width: `${(amount / current.expenses) * 100}%`, backgroundColor: palette.fg }]} />
+                  </View>
+                </View>
+              </TouchableOpacity>
+            );
+          })}
+          {!loading && !failed && current.byCategory.length === 0 && (
+            <Text style={[styles.none, { color: theme.secondary }]}>No spending in {monthName(month)}.</Text>
+          )}
+        </View>
       </ScrollView>
     </View>
   );
@@ -105,13 +163,17 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    padding: 20,
+    padding: 16,
+    gap: 16,
     paddingBottom: 40,
   },
   failed: {
-    marginBottom: 16,
-    fontSize: 15,
-    color: Colors.error,
+    fontSize: 14,
+  },
+  card: {
+    padding: 16,
+    borderRadius: 20,
+    borderWidth: 1,
   },
   line: {
     flexDirection: 'row',
@@ -123,37 +185,51 @@ const styles = StyleSheet.create({
     marginTop: 6,
     paddingTop: 12,
     borderTopWidth: 1,
-    borderTopColor: Colors.border,
   },
   lineLabel: {
-    fontSize: 16,
-    color: Colors.secondary,
+    fontSize: 15,
+    fontWeight: '500',
   },
   lineAmount: {
-    fontSize: 20,
+    fontSize: 19,
     fontWeight: '700',
-    color: Colors.text,
-  },
-  income: {
-    color: Colors.success,
-  },
-  negative: {
-    color: Colors.error,
+    fontVariant: ['tabular-nums'],
   },
   compare: {
     marginTop: 8,
-    fontSize: 15,
-    color: Colors.secondary,
+    fontSize: 13,
   },
-  section: {
-    marginTop: 32,
-    marginBottom: 16,
+  metricsRow: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  metricCard: {
+    flex: 1,
+    padding: 14,
+    borderRadius: 18,
+    borderWidth: 1,
+    gap: 4,
+  },
+  metricLabel: {
+    fontSize: 12,
+    fontWeight: '500',
+    marginTop: 2,
+  },
+  metricValue: {
+    fontSize: 18,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    marginBottom: 14,
   },
   category: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
-    marginBottom: 18,
+    gap: 12,
+    marginBottom: 16,
   },
   categoryDetails: {
     flex: 1,
@@ -161,28 +237,37 @@ const styles = StyleSheet.create({
   categoryRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    alignItems: 'center',
     marginBottom: 6,
   },
   categoryName: {
-    fontSize: 16,
-    color: Colors.text,
+    fontSize: 15,
+    fontWeight: '600',
   },
-  categoryShare: {
-    fontSize: 14,
-    color: Colors.secondary,
+  rightMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  delta: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  categoryAmt: {
+    fontSize: 15,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   track: {
     height: 8,
     borderRadius: 4,
-    backgroundColor: Colors.surface,
+    overflow: 'hidden',
   },
   bar: {
     height: 8,
     borderRadius: 4,
-    backgroundColor: Colors.accent,
   },
   none: {
-    fontSize: 16,
-    color: Colors.secondary,
+    fontSize: 14,
   },
 });

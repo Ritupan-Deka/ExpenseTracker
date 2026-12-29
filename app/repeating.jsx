@@ -1,8 +1,6 @@
 import React, { useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
-import Colors from '../constants/Colors';
-import CommonStyles from '../constants/CommonStyles';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { CategoryIcon } from '../components/EntryRow';
 import Header from '../components/Header';
@@ -10,10 +8,12 @@ import SuccessToast from '../components/SuccessToast';
 import { nextDay } from '../lib/repeats';
 import { updateData } from '../lib/storage';
 import { dayLabel, formatMoney } from '../lib/summary';
+import { useTheme } from '../lib/themeContext';
 import { useData } from '../lib/useData';
 
 export default function RepeatingScreen() {
   const router = useRouter();
+  const { theme } = useTheme();
   const { repeats, loading, failed, reload } = useData();
   const [toastVisible, setToastVisible] = useState(false);
   const [pendingStop, setPendingStop] = useState(null);
@@ -32,7 +32,7 @@ export default function RepeatingScreen() {
   };
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { backgroundColor: theme.background }]}>
       <SuccessToast visible={toastVisible} message="Failed to stop this entry" isError onHide={() => setToastVisible(false)} />
       <ConfirmDialog
         visible={!!pendingStop}
@@ -44,27 +44,49 @@ export default function RepeatingScreen() {
       />
       <Header title="Repeating entries" back="chevron-back" />
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
-        {repeats.map((repeat) => (
-          <View key={repeat.id} style={styles.row}>
-            <CategoryIcon entry={repeat} />
-            <View style={styles.details}>
-              <Text numberOfLines={1} style={styles.name}>{repeat.description}, {formatMoney(repeat.amount)}</Text>
-              <Text style={styles.note}>Every {repeat.every}, next {dayLabel(nextDay(repeat))}</Text>
-            </View>
-            <TouchableOpacity role="button" aria-label={`Stop ${repeat.description}`} style={styles.stop} onPress={() => setPendingStop(repeat)}>
-              <Text style={styles.stopText}>Stop</Text>
-            </TouchableOpacity>
+        {repeats.length > 0 && (
+          <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            {repeats.map((repeat, index) => (
+              <View
+                key={repeat.id}
+                style={[styles.row, index > 0 && { borderTopWidth: 1, borderTopColor: theme.border }]}
+              >
+                <CategoryIcon entry={repeat} />
+                <View style={styles.details}>
+                  <Text numberOfLines={1} style={[styles.name, { color: theme.text }]}>
+                    {repeat.description} · {formatMoney(repeat.amount)}
+                  </Text>
+                  <Text style={[styles.note, { color: theme.secondary }]}>
+                    Every {repeat.every} · next {dayLabel(nextDay(repeat))}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  role="button"
+                  aria-label={`Stop ${repeat.description}`}
+                  style={styles.stop}
+                  onPress={() => setPendingStop(repeat)}
+                >
+                  <Text style={[styles.stopText, { color: theme.error }]}>Stop</Text>
+                </TouchableOpacity>
+              </View>
+            ))}
           </View>
-        ))}
+        )}
+
         {!loading && (
-          <Text style={styles.help}>
+          <Text style={[styles.help, { color: theme.secondary }]}>
             {failed
               ? 'Your saved data could not be read. Nothing has been changed.'
-              : 'To add one, create an entry and choose "Every week" or "Every month". Stopping one keeps the entries it already added.'}
+              : 'Repeating bills are automatically factored into your Safe-to-Spend allowance on Home.'}
           </Text>
         )}
-        <TouchableOpacity role="button" style={[CommonStyles.button, styles.add]} onPress={() => router.push({ pathname: '/add-entry', params: { every: 'month' } })}>
-          <Text style={CommonStyles.buttonText}>Add a repeating entry</Text>
+
+        <TouchableOpacity
+          role="button"
+          style={[styles.addBtn, { backgroundColor: theme.accent }]}
+          onPress={() => router.push({ pathname: '/add-entry', params: { every: 'month' } })}
+        >
+          <Text style={[styles.addText, { color: theme.onAccent }]}>Add a repeating entry</Text>
         </TouchableOpacity>
       </ScrollView>
     </View>
@@ -76,26 +98,31 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    padding: 20,
+    padding: 16,
+    gap: 14,
+    paddingBottom: 40,
+  },
+  card: {
+    paddingHorizontal: 16,
+    borderRadius: 20,
+    borderWidth: 1,
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
+    gap: 12,
     minHeight: 68,
   },
   details: {
     flex: 1,
   },
   name: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '600',
-    color: Colors.text,
   },
   note: {
     marginTop: 2,
-    fontSize: 14,
-    color: Colors.secondary,
+    fontSize: 13,
   },
   stop: {
     minWidth: 44,
@@ -104,17 +131,22 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   stopText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: Colors.error,
+    fontSize: 14,
+    fontWeight: '700',
   },
   help: {
-    marginVertical: 12,
-    fontSize: 15,
-    lineHeight: 22,
-    color: Colors.secondary,
+    fontSize: 14,
+    lineHeight: 21,
+    paddingHorizontal: 4,
   },
-  add: {
-    marginTop: 8,
+  addBtn: {
+    minHeight: 52,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addText: {
+    fontSize: 16,
+    fontWeight: '700',
   },
 });

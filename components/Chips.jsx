@@ -1,52 +1,58 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import Colors from '../constants/Colors';
+import { ScrollView, TouchableOpacity, Text, StyleSheet } from 'react-native';
+import { useTheme } from '../lib/themeContext';
 
 export default function Chips({ label, options, value, onChange }) {
+  const { theme } = useTheme();
   return (
-    <View style={styles.row} role="radiogroup" aria-label={label}>
-      {options.map((option) => (
-        <TouchableOpacity
-          key={option}
-          role="radio"
-          aria-checked={option === value}
-          style={[styles.chip, option === value && styles.chipActive]}
-          onPress={() => onChange(option)}
-        >
-          <Text numberOfLines={1} style={[styles.text, option === value && styles.textActive]}>{option}</Text>
-        </TouchableOpacity>
-      ))}
-    </View>
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+      role="radiogroup"
+      aria-label={label}
+      contentContainerStyle={styles.row}
+    >
+      {options.map((option) => {
+        const selected = option === value;
+        return (
+          <TouchableOpacity
+            key={option}
+            role="radio"
+            aria-checked={selected}
+            style={[
+              styles.chip,
+              {
+                backgroundColor: selected ? theme.accent : theme.surface,
+                borderColor: selected ? theme.accent : theme.border,
+              },
+            ]}
+            onPress={() => onChange(option)}
+          >
+            <Text style={[styles.text, { color: selected ? theme.onAccent : theme.text }]}>
+              {option}
+            </Text>
+          </TouchableOpacity>
+        );
+      })}
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   row: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
     gap: 8,
-    marginBottom: 16,
+    marginBottom: 14,
   },
   chip: {
-    minHeight: 44,
-    maxWidth: '100%',
-    justifyContent: 'center',
-    paddingHorizontal: 16,
-    borderRadius: 22,
+    minHeight: 38,
+    paddingHorizontal: 14,
+    borderRadius: 19,
     borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surface,
-  },
-  chipActive: {
-    backgroundColor: Colors.accent,
-    borderColor: Colors.accent,
+    justifyContent: 'center',
   },
   text: {
-    fontSize: 15,
-    color: Colors.text,
-  },
-  textActive: {
-    color: Colors.background,
+    fontSize: 14,
     fontWeight: '600',
   },
 });

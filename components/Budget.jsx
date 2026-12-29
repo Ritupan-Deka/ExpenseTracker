@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet } from 'react-native';
-import Colors from '../constants/Colors';
-import CommonStyles from '../constants/CommonStyles';
+import { useTheme } from '../lib/themeContext';
 import { formatMoney, parseAmount } from '../lib/summary';
 
 export default function Budget({ budget, spent, onSave, onError }) {
+  const { theme } = useTheme();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState('');
   const left = budget - spent;
@@ -30,17 +30,20 @@ export default function Budget({ budget, spent, onSave, onError }) {
         <TextInput
           autoFocus
           placeholder="Monthly budget, blank for none"
-          placeholderTextColor={Colors.secondary}
+          placeholderTextColor={theme.secondary}
           keyboardType="decimal-pad"
           maxLength={15}
           value={text}
           onChangeText={setText}
           onSubmitEditing={save}
-          style={styles.input}
+          style={[
+            styles.input,
+            { backgroundColor: theme.surfaceAlt, borderColor: theme.border, color: theme.text },
+          ]}
           accessibilityLabel="Monthly budget"
         />
         <TouchableOpacity role="button" style={styles.textButton} onPress={save}>
-          <Text style={styles.textButtonText}>Set budget</Text>
+          <Text style={[styles.textButtonText, { color: theme.accent }]}>Save</Text>
         </TouchableOpacity>
       </View>
     );
@@ -49,23 +52,30 @@ export default function Budget({ budget, spent, onSave, onError }) {
   if (!budget) {
     return (
       <TouchableOpacity role="button" style={styles.textButton} onPress={startEditing}>
-        <Text style={styles.textButtonText}>Set a monthly budget</Text>
+        <Text style={[styles.textButtonText, { color: theme.accent }]}>Set a monthly budget</Text>
       </TouchableOpacity>
     );
   }
 
+  const ratio = Math.min(spent / budget, 1);
+
   return (
     <View style={styles.budget}>
       <View style={styles.row}>
-        <Text style={[styles.text, left < 0 && styles.over]}>
+        <Text style={[styles.text, { color: left < 0 ? theme.error : theme.text }]}>
           {formatMoney(Math.abs(left))} {left < 0 ? 'over' : 'left of'} {formatMoney(budget)}
         </Text>
         <TouchableOpacity role="button" style={styles.textButton} onPress={startEditing}>
-          <Text style={styles.textButtonText}>Change budget</Text>
+          <Text style={[styles.textButtonText, { color: theme.accent }]}>Change</Text>
         </TouchableOpacity>
       </View>
-      <View style={styles.track}>
-        <View style={[styles.bar, left < 0 && styles.barOver, { width: `${Math.min(spent / budget, 1) * 100}%` }]} />
+      <View style={[styles.track, { backgroundColor: theme.surfaceAlt }]}>
+        <View
+          style={[
+            styles.bar,
+            { width: `${ratio * 100}%`, backgroundColor: left < 0 ? theme.error : theme.accent },
+          ]}
+        />
       </View>
     </View>
   );
@@ -73,7 +83,7 @@ export default function Budget({ budget, spent, onSave, onError }) {
 
 const styles = StyleSheet.create({
   budget: {
-    marginBottom: 20,
+    marginBottom: 8,
   },
   row: {
     flexDirection: 'row',
@@ -82,40 +92,36 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   input: {
-    ...CommonStyles.input,
     flex: 1,
     minWidth: 0,
-    marginBottom: 0,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderWidth: 1,
+    fontSize: 16,
   },
   text: {
     flex: 1,
     fontSize: 15,
     fontWeight: '600',
-    color: Colors.text,
-  },
-  over: {
-    color: Colors.error,
+    fontVariant: ['tabular-nums'],
   },
   textButton: {
-    minHeight: 44,
+    minHeight: 40,
     justifyContent: 'center',
   },
   textButtonText: {
     fontSize: 15,
     fontWeight: '600',
-    color: Colors.accent,
   },
   track: {
-    height: 10,
-    borderRadius: 5,
+    height: 8,
+    borderRadius: 4,
     overflow: 'hidden',
-    backgroundColor: Colors.border,
+    marginTop: 6,
   },
   bar: {
-    height: 10,
-    backgroundColor: Colors.accent,
-  },
-  barOver: {
-    backgroundColor: Colors.error,
+    height: 8,
+    borderRadius: 4,
   },
 });

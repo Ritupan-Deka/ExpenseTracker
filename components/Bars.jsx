@@ -1,9 +1,11 @@
 import React from 'react';
 import { View, Pressable, Text, StyleSheet } from 'react-native';
-import Colors from '../constants/Colors';
+import { useTheme } from '../lib/themeContext';
 
 export default function Bars({ values, active, height, gap, color, activeColor, labels, onPress, label }) {
+  const { theme } = useTheme();
   const highest = Math.max(...values, 1);
+
   return (
     <View style={[styles.row, { gap }]} role={onPress ? undefined : 'img'} aria-label={label}>
       {values.map((value, index) => (
@@ -18,13 +20,23 @@ export default function Bars({ values, active, height, gap, color, activeColor, 
           <View style={[styles.track, { height }]}>
             <View
               style={{
-                height: Math.max((value / highest) * height, 3),
-                borderRadius: 3,
+                height: Math.max((value / highest) * height, 4),
+                borderRadius: 4,
                 backgroundColor: index === active ? activeColor : color,
               }}
             />
           </View>
-          {labels && <Text style={[styles.label, index === active && styles.labelActive]}>{labels[index].short}</Text>}
+          {labels && (
+            <Text
+              style={[
+                styles.label,
+                { color: index === active ? theme.text : theme.secondary },
+                index === active && styles.labelActive,
+              ]}
+            >
+              {labels[index].short}
+            </Text>
+          )}
         </Pressable>
       ))}
     </View>
@@ -43,12 +55,11 @@ const styles = StyleSheet.create({
   },
   label: {
     marginTop: 8,
-    fontSize: 13,
+    fontSize: 12,
+    fontWeight: '500',
     textAlign: 'center',
-    color: Colors.secondary,
   },
   labelActive: {
     fontWeight: '700',
-    color: Colors.text,
   },
 });

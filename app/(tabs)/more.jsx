@@ -2,36 +2,48 @@ import React, { useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import Colors from '../../constants/Colors';
-import CommonStyles from '../../constants/CommonStyles';
 import Budget from '../../components/Budget';
+import Chips from '../../components/Chips';
 import Header from '../../components/Header';
 import SuccessToast from '../../components/SuccessToast';
 import { exportCsv } from '../../lib/exportCsv';
+import { owedSummary } from '../../lib/forecast';
 import { saveBudget } from '../../lib/storage';
-import { dayOf, sortEntries, toDateInput, totals } from '../../lib/summary';
+import { dayOf, formatMoney, sortEntries, toDateInput, totals } from '../../lib/summary';
+import { useTheme } from '../../lib/themeContext';
 import { useData } from '../../lib/useData';
 
-function Item({ icon, title, note, onPress }) {
+function Item({ icon, title, note, onPress, last }) {
+  const { theme } = useTheme();
   return (
-    <TouchableOpacity role="button" style={styles.item} onPress={onPress}>
-      <Ionicons name={icon} size={24} color={Colors.accent} />
-      <View style={styles.itemDetails}>
-        <Text style={styles.itemTitle}>{title}</Text>
-        <Text style={styles.itemNote}>{note}</Text>
+    <TouchableOpacity
+      role="button"
+      style={[styles.item, !last && { borderBottomWidth: 1, borderBottomColor: theme.border }]}
+      onPress={onPress}
+    >
+      <View style={[styles.itemIcon, { backgroundColor: theme.accentSoft }]}>
+        <Ionicons name={icon} size={20} color={theme.accent} />
       </View>
-      <Ionicons name="chevron-forward" size={20} color={Colors.secondary} />
+      <View style={styles.itemDetails}>
+        <Text style={[styles.itemTitle, { color: theme.text }]}>{title}</Text>
+        <Text style={[styles.itemNote, { color: theme.secondary }]}>{note}</Text>
+      </View>
+      <Ionicons name="chevron-forward" size={18} color={theme.secondary} />
     </TouchableOpacity>
   );
 }
 
+const THEME_LABELS = { system: 'System', light: 'Light', dark: 'Dark' };
+
 export default function MoreScreen() {
   const router = useRouter();
+  const { theme, mode, setMode } = useTheme();
   const { entries, repeats, budget, failed, reload } = useData();
   const [toastVisible, setToastVisible] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
   const month = toDateInput(new Date()).slice(0, 7);
   const spent = totals(entries.filter((entry) => dayOf(entry).startsWith(month))).expenses;
+  const owed = owedSummary(entries);
 
   const showError = (message, error) => {
     setToastMessage(message);
@@ -61,27 +73,52 @@ export default function MoreScreen() {
   };
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { backgroundColor: theme.background }]}>
       <SuccessToast visible={toastVisible} message={toastMessage} isError onHide={() => setToastVisible(false)} />
       <Header title="More" />
       <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-        <View style={styles.budget}>
-          <Text role="heading" style={[CommonStyles.section, styles.budgetTitle]}>Monthly budget</Text>
+        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <Text role="heading" style={[styles.sectionTitle, { color: theme.text }]}>Monthly budget</Text>
           <Budget budget={budget} spent={spent} onSave={onSaveBudget} onError={showError} />
         </View>
-        <Item
-          icon="chatbubble-ellipses-outline"
-          title="Paste bank messages"
-          note="Turns payment texts into entries"
-          onPress={() => router.push('/messages')}
-        />
-        <Item
-          icon="repeat"
-          title="Repeating entries"
-          note={repeats.length ? `${repeats.length} adding ${repeats.length === 1 ? 'itself' : 'themselves'}` : 'Rent, salary and bills that add themselves'}
-          onPress={() => router.push('/repeating')}
-        />
-        <Item icon="download-outline" title="Export as CSV" note="Save a copy you can open in Excel" onPress={onExport} />
+
+        <View style={[styles.group, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <Item
+            icon="people-outline"
+            title="Owed to you"
+            note={owed.totalOwed > 0 ? `${formatMoney(owed.totalOwed)} unsettled from splits` : 'Track split bills without inflating spend'}
+            onPress={() => router.push('/owed')}
+          />
+          <Item
+            icon="chatbubble-ellipses-outline"
+            title="Paste bank messages"
+            note="Parse UPI & bank SMS locally on device"
+            onPress={() => router.push('/messages')}
+          />
+          <Item
+            icon="repeat"
+            title="Repeating entries"
+            note={repeats.length ? `${repeats.length} active ${repeats.length === 1 ? 'rule' : 'rules'}` : 'Rent, salary, and recurring bills'}
+            onPress={() => router.push('/repeating')}
+          />
+          <Item
+            icon="download-outline"
+            title="Export as CSV"
+            note="Includes total amount and your true share"
+            onPress={onExport}
+            last
+          />
+        </View>
+
+        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <Text role="heading" style={[styles.sectionTitle, { color: theme.text }]}>Appearance</Text>
+          <Chips
+            label="Theme"
+            options={['System', 'Light', 'Dark']}
+            value={THEME_LABELS[mode]}
+            onChange={(choice) => setMode(choice.toLowerCase())}
+          />
+        </View>
       </ScrollView>
     </View>
   );
@@ -92,35 +129,48 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    paddingVertical: 20,
+    padding: 16,
+    gap: 16,
+    paddingBottom: 40,
   },
-  budget: {
-    paddingHorizontal: 20,
-    marginBottom: 12,
+  card: {
+    padding: 16,
+    borderRadius: 20,
+    borderWidth: 1,
   },
-  budgetTitle: {
-    marginBottom: 4,
+  group: {
+    borderRadius: 20,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    marginBottom: 8,
   },
   item: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 16,
-    minHeight: 72,
-    paddingHorizontal: 20,
-    borderTopWidth: 1,
-    borderTopColor: Colors.border,
+    gap: 12,
+    minHeight: 68,
+    paddingHorizontal: 16,
+  },
+  itemIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   itemDetails: {
     flex: 1,
   },
   itemTitle: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '600',
-    color: Colors.text,
   },
   itemNote: {
     marginTop: 2,
-    fontSize: 14,
-    color: Colors.secondary,
+    fontSize: 13,
   },
 });
