@@ -1,10 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, TextInput, SectionList, TouchableOpacity, StyleSheet } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import Chips from '../../components/Chips';
-import EntryRow from '../../components/EntryRow';
+import ConfirmDialog from '../../components/ConfirmDialog';
 import Header from '../../components/Header';
+import SuccessToast from '../../components/SuccessToast';
+import SwipeableEntryRow from '../../components/SwipeableEntryRow';
+import { updateData } from '../../lib/storage';
 import { dayLabel, filterEntries, formatMoney, groupByDay, monthName } from '../../lib/summary';
 import { useTheme } from '../../lib/themeContext';
 import { useData } from '../../lib/useData';
@@ -12,18 +15,35 @@ import { useData } from '../../lib/useData';
 const TYPES = ['All', 'Expense', 'Income', 'Splits', 'Transfers'];
 
 export default function ActivityScreen() {
+  const router = useRouter();
   const params = useLocalSearchParams();
   const { theme } = useTheme();
-  const { entries, loading, failed } = useData();
+  const { entries, loading, failed, reload } = useData();
   const [type, setType] = useState('All');
   const [search, setSearch] = useState('');
   const [month, setMonth] = useState('');
+  const [pendingDelete, setPendingDelete] = useState(null);
+  const [toast, setToast] = useState({ visible: false, message: '', isError: false });
 
   useEffect(() => {
     if (typeof params.month === 'string') setMonth(params.month);
     if (typeof params.search === 'string') setSearch(params.search);
     if (TYPES.includes(params.type)) setType(params.type);
   }, [params.month, params.search, params.type]);
+
+  const confirmDelete = async () => {
+    const id = pendingDelete?.id;
+    setPendingDelete(null);
+    if (!id) return;
+    try {
+      await updateData((data) => ({ ...data, entries: data.entries.filter((e) => e.id !== id) }));
+      await reload();
+      setToast({ visible: true, message: 'Entry deleted', isError: false });
+    } catch (error) {
+      setToast({ visible: true, message: 'Failed to delete entry', isError: true });
+      console.error('Delete entry error:', error);
+    }
+  };
 
   const sections = groupByDay(filterEntries(entries, { month, type, search }));
 
@@ -34,6 +54,18 @@ export default function ActivityScreen() {
 
   return (
     <View style={[styles.screen, { backgroundColor: theme.background }]}>
+      <SuccessToast
+        visible={toast.visible}
+        message={toast.message}
+        isError={toast.isError}
+        onHide={() => setToast((prev) => ({ ...prev, visible: false }))}
+      />
+      <ConfirmDialog
+        visible={!!pendingDelete}
+        message={pendingDelete ? `Delete "${pendingDelete.description}"?` : ''}
+        onConfirm={confirmDelete}
+        onCancel={() => setPendingDelete(null)}
+      />
       <Header title="Activity">
         <View style={[styles.searchWrap, { backgroundColor: theme.isDark ? theme.surface : '#FFFFFF' }]}>
           <Ionicons name="search" size={18} color={theme.secondary} style={styles.searchIcon} />
@@ -94,7 +126,11 @@ export default function ActivityScreen() {
         )}
         renderItem={({ item }) => (
           <View style={[styles.rowWrap, { backgroundColor: theme.surface, borderBottomColor: theme.border }]}>
-            <EntryRow entry={item} />
+            <SwipeableEntryRow
+              entry={item}
+              onEdit={(entry) => router.push({ pathname: '/add-entry', params: { entryId: entry.id } })}
+              onDelete={(entry) => setPendingDelete(entry)}
+            />
           </View>
         )}
         ListEmptyComponent={<Text style={[styles.emptyText, { color: theme.secondary }]}>{emptyText}</Text>}

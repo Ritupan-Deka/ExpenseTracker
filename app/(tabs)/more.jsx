@@ -9,7 +9,7 @@ import SuccessToast from '../../components/SuccessToast';
 import { exportCsv } from '../../lib/exportCsv';
 import { owedSummary } from '../../lib/forecast';
 import { saveBudget } from '../../lib/storage';
-import { dayOf, formatMoney, sortEntries, toDateInput, totals } from '../../lib/summary';
+import { CURRENCIES, dayOf, formatMoney, getCurrencyMeta, sortEntries, toDateInput, totals } from '../../lib/summary';
 import { useTheme } from '../../lib/themeContext';
 import { useData } from '../../lib/useData';
 
@@ -37,7 +37,7 @@ const THEME_LABELS = { system: 'System', light: 'Light', dark: 'Dark' };
 
 export default function MoreScreen() {
   const router = useRouter();
-  const { theme, mode, setMode } = useTheme();
+  const { theme, mode, setMode, currency, setCurrency } = useTheme();
   const { entries, repeats, budget, failed, reload } = useData();
   const [toastVisible, setToastVisible] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
@@ -129,6 +129,16 @@ export default function MoreScreen() {
             options={['System', 'Light', 'Dark']}
             value={THEME_LABELS[mode]}
             onChange={(choice) => setMode(choice.toLowerCase())}
+          />
+          <Text role="heading" style={[styles.sectionTitle, { color: theme.text, marginTop: 4 }]}>Currency</Text>
+          <Chips
+            label="Currency"
+            options={CURRENCIES.map((c) => c.label)}
+            value={getCurrencyMeta(currency).label}
+            onChange={(label) => {
+              const found = CURRENCIES.find((c) => c.label === label);
+              if (found) setCurrency(found.code);
+            }}
           />
         </View>
       </ScrollView>

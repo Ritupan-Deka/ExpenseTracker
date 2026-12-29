@@ -29,7 +29,7 @@ const KINDS = [
 export default function AddEntryScreen() {
   const { entryId, repeatId, every: startEvery } = useLocalSearchParams();
   const isEditing = !!entryId;
-  const { theme } = useTheme();
+  const { theme, currencySymbol } = useTheme();
   const [history, setHistory] = useState([]);
   const [amount, setAmount] = useState('');
   const [description, setDescription] = useState('');
@@ -259,7 +259,7 @@ export default function AddEntryScreen() {
         <TextInput
           ref={amountInput}
           autoFocus={!isEditing}
-          placeholder="₹0"
+          placeholder={`${currencySymbol}0`}
           placeholderTextColor={theme.secondary}
           keyboardType="decimal-pad"
           maxLength={15}
