@@ -11,6 +11,7 @@ import QuickLogBar from '../../components/QuickLogBar';
 import SafeToSpendCard from '../../components/SafeToSpendCard';
 import SuccessToast from '../../components/SuccessToast';
 import { computeSafeToSpend, detectRefundPairs, owedSummary } from '../../lib/forecast';
+import { detectPriceHikes, detectRecurringMerchants } from '../../lib/insights';
 import { nextDay } from '../../lib/repeats';
 import { updateData } from '../../lib/storage';
 import {
@@ -45,10 +46,42 @@ export default function HomeScreen() {
   const quickItems = usualEntries(entries, false, '');
   const owed = owedSummary(entries);
   const refundPairs = detectRefundPairs(entries);
+  const recurringSuggestions = detectRecurringMerchants(entries, repeats);
+  const priceHikes = detectPriceHikes(entries);
   const upcoming = repeats
     .map((repeat) => ({ ...repeat, day: nextDay(repeat) }))
     .sort((a, b) => a.day.localeCompare(b.day))
     .slice(0, 3);
+
+  const handleAddSuggestedRepeat = async (suggestion) => {
+    try {
+      await updateData((data) => ({
+        ...data,
+        repeats: [
+          ...data.repeats,
+          {
+            id: uuidv4(),
+            amount: suggestion.amount,
+            description: suggestion.description,
+            category: suggestion.category,
+            isIncome: suggestion.isIncome,
+            every: suggestion.every,
+            startDay: suggestion.lastDay,
+            count: 1,
+          },
+        ],
+      }));
+      await reload();
+      setToast({
+        visible: true,
+        message: `Added ${suggestion.description} (every ${suggestion.every})`,
+        isError: false,
+      });
+    } catch (error) {
+      setToast({ visible: true, message: 'Could not create repeating rule', isError: true });
+      console.error('Add repeat error:', error);
+    }
+  };
 
   const handleQuickAdd = async (item) => {
     try {
@@ -178,6 +211,44 @@ export default function HomeScreen() {
               </Text>
             </View>
             <Ionicons name="link" size={18} color={theme.highlight} />
+          </TouchableOpacity>
+        )}
+
+        {recurringSuggestions.length > 0 && (
+          <TouchableOpacity
+            role="button"
+            style={[styles.nudge, { backgroundColor: theme.surface, borderColor: theme.border }]}
+            onPress={() => handleAddSuggestedRepeat(recurringSuggestions[0])}
+          >
+            <Ionicons name="repeat" size={20} color={theme.accent} />
+            <View style={styles.nudgeBody}>
+              <Text style={[styles.nudgeTitle, { color: theme.text }]}>
+                {recurringSuggestions[0].description} looks {recurringSuggestions[0].every}ly
+              </Text>
+              <Text style={[styles.nudgeSub, { color: theme.secondary }]}>
+                Seen {recurringSuggestions[0].count} times ({formatMoney(recurringSuggestions[0].amount)}) · tap to track
+              </Text>
+            </View>
+            <Ionicons name="add-circle" size={20} color={theme.accent} />
+          </TouchableOpacity>
+        )}
+
+        {priceHikes.length > 0 && (
+          <TouchableOpacity
+            role="link"
+            style={[styles.nudge, { backgroundColor: theme.errorSoft, borderColor: theme.error }]}
+            onPress={() => router.navigate({ pathname: '/activity', params: { search: priceHikes[0].description } })}
+          >
+            <Ionicons name="trending-up" size={20} color={theme.error} />
+            <View style={styles.nudgeBody}>
+              <Text style={[styles.nudgeTitle, { color: theme.text }]}>
+                Price creep: {priceHikes[0].description} (+{priceHikes[0].pct}%)
+              </Text>
+              <Text style={[styles.nudgeSub, { color: theme.secondary }]}>
+                {formatMoney(priceHikes[0].previousAmount)} → {formatMoney(priceHikes[0].latestAmount)}
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={theme.error} />
           </TouchableOpacity>
         )}
 

@@ -8,14 +8,15 @@ import Header from '../../components/Header';
 import MonthSwitch from '../../components/MonthSwitch';
 import { getCategoryColor } from '../../constants/Theme';
 import { computeSafeToSpend, noSpendStreak } from '../../lib/forecast';
-import { dayOf, formatMoney, monthName, shiftMonth, toDateInput, totals } from '../../lib/summary';
+import { generateWeeklyStory } from '../../lib/insights';
+import { dayLabel, dayOf, formatMoney, monthName, shiftMonth, toDateInput, totals } from '../../lib/summary';
 import { useTheme } from '../../lib/themeContext';
 import { useData } from '../../lib/useData';
 
 export default function ReportsScreen() {
   const router = useRouter();
   const { theme } = useTheme();
-  const { entries, repeats, budget, loading, failed } = useData();
+  const { entries, repeats, budget, categoryBudgets = {}, loading, failed } = useData();
   const today = toDateInput(new Date());
   const thisMonth = today.slice(0, 7);
   const [month, setMonth] = useState(thisMonth);
@@ -31,6 +32,7 @@ export default function ReportsScreen() {
   const saved = current.income - current.expenses;
   const streak = noSpendStreak(entries, today);
   const forecast = computeSafeToSpend({ entries, repeats, budget, today });
+  const story = generateWeeklyStory(entries, today);
 
   const prevCatMap = Object.fromEntries(previous.byCategory);
 
@@ -93,6 +95,37 @@ export default function ReportsScreen() {
           </View>
         )}
 
+        {/* Weekly Money Story (no-guilt 7-day recap) */}
+        {month === thisMonth && entries.length > 0 && (
+          <View style={[styles.storyCard, { backgroundColor: theme.accentSoft, borderColor: theme.accent }]}>
+            <View style={styles.storyHeader}>
+              <Ionicons name="sparkles" size={16} color={theme.accent} />
+              <Text style={[styles.storyEyebrow, { color: theme.accent }]}>Weekly money story</Text>
+            </View>
+            <Text style={[styles.storyHeadline, { color: theme.text }]}>
+              {formatMoney(story.spent)} spent in the last 7 days
+              {story.deltaPct !== null && story.deltaPct !== 0
+                ? ` (${story.deltaPct > 0 ? '↑' : '↓'}${Math.abs(story.deltaPct)}% vs last week)`
+                : ''}
+            </Text>
+            <View style={styles.storyBullets}>
+              <Text style={[styles.storyItem, { color: theme.secondary }]}>
+                • {story.noSpendDays} zero-spend {story.noSpendDays === 1 ? 'day' : 'days'} this week
+              </Text>
+              {story.biggestDay && (
+                <Text style={[styles.storyItem, { color: theme.secondary }]}>
+                  • Biggest day: {dayLabel(story.biggestDay.day)} ({formatMoney(story.biggestDay.amount)})
+                </Text>
+              )}
+              {story.biggestDrop && (
+                <Text style={[styles.storyItem, { color: theme.success }]}>
+                  • {story.biggestDrop.category} dropped {story.biggestDrop.pct}% ({formatMoney(story.biggestDrop.drop)} saved)
+                </Text>
+              )}
+            </View>
+          </View>
+        )}
+
         {/* 6-month trend */}
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
           <Text role="heading" style={[styles.sectionTitle, { color: theme.text }]}>Six months</Text>
@@ -111,14 +144,32 @@ export default function ReportsScreen() {
           />
         </View>
 
-        {/* Category breakdown */}
+        {/* Category breakdown with optional micro-budget caps */}
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-          <Text role="heading" style={[styles.sectionTitle, { color: theme.text }]}>Where it went</Text>
+          <View style={styles.sectionHeaderRow}>
+            <Text role="heading" style={[styles.sectionTitle, styles.noMargin, { color: theme.text }]}>
+              Where it went
+            </Text>
+            <TouchableOpacity role="button" onPress={() => router.push('/category-budgets')}>
+              <Text style={[styles.capLink, { color: theme.accent }]}>Set caps</Text>
+            </TouchableOpacity>
+          </View>
           {current.byCategory.map(([name, amount]) => {
             const share = Math.round((amount / current.expenses) * 100);
             const palette = getCategoryColor(name, theme.isDark);
             const prevAmt = prevCatMap[name] || 0;
             const deltaPct = prevAmt > 0 ? Math.round(((amount - prevAmt) / prevAmt) * 100) : null;
+            const cap = Number(categoryBudgets[name]) || 0;
+            const barWidth = cap > 0 ? Math.min(amount / cap, 1) * 100 : (amount / current.expenses) * 100;
+            const barColor =
+              cap > 0
+                ? amount > cap
+                  ? theme.error
+                  : amount >= cap * 0.8
+                    ? theme.highlight
+                    : palette.fg
+                : palette.fg;
+
             return (
               <TouchableOpacity
                 key={name}
@@ -139,11 +190,14 @@ export default function ReportsScreen() {
                           {deltaPct > 0 ? '↑' : '↓'}{Math.abs(deltaPct)}%
                         </Text>
                       )}
-                      <Text style={[styles.categoryAmt, { color: theme.text }]}>{formatMoney(amount)}</Text>
+                      <Text style={[styles.categoryAmt, { color: cap > 0 && amount > cap ? theme.error : theme.text }]}>
+                        {formatMoney(amount)}
+                        {cap > 0 ? <Text style={{ color: theme.secondary, fontSize: 12 }}> / {formatMoney(cap)}</Text> : null}
+                      </Text>
                     </View>
                   </View>
                   <View style={[styles.track, { backgroundColor: theme.surfaceAlt }]}>
-                    <View style={[styles.bar, { width: `${(amount / current.expenses) * 100}%`, backgroundColor: palette.fg }]} />
+                    <View style={[styles.bar, { width: `${barWidth}%`, backgroundColor: barColor }]} />
                   </View>
                 </View>
               </TouchableOpacity>
@@ -174,6 +228,36 @@ const styles = StyleSheet.create({
     padding: 16,
     borderRadius: 20,
     borderWidth: 1,
+  },
+  storyCard: {
+    padding: 16,
+    borderRadius: 20,
+    borderWidth: 1,
+    gap: 6,
+  },
+  storyHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  storyEyebrow: {
+    fontSize: 12,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  storyHeadline: {
+    fontSize: 16,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  storyBullets: {
+    marginTop: 2,
+    gap: 3,
+  },
+  storyItem: {
+    fontSize: 13,
+    lineHeight: 19,
   },
   line: {
     flexDirection: 'row',
@@ -220,10 +304,23 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
   },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 14,
+  },
   sectionTitle: {
     fontSize: 16,
     fontWeight: '700',
     marginBottom: 14,
+  },
+  noMargin: {
+    marginBottom: 0,
+  },
+  capLink: {
+    fontSize: 14,
+    fontWeight: '600',
   },
   category: {
     flexDirection: 'row',

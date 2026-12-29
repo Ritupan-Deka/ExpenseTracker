@@ -90,6 +90,12 @@ export default function MoreScreen() {
             onPress={() => router.push('/owed')}
           />
           <Item
+            icon="pie-chart-outline"
+            title="Category caps"
+            note="Optional monthly soft limits per category"
+            onPress={() => router.push('/category-budgets')}
+          />
+          <Item
             icon="chatbubble-ellipses-outline"
             title="Paste bank messages"
             note="Parse UPI & bank SMS locally on device"
@@ -100,6 +106,12 @@ export default function MoreScreen() {
             title="Repeating entries"
             note={repeats.length ? `${repeats.length} active ${repeats.length === 1 ? 'rule' : 'rules'}` : 'Rent, salary, and recurring bills'}
             onPress={() => router.push('/repeating')}
+          />
+          <Item
+            icon="shield-checkmark-outline"
+            title="Backup & restore"
+            note="Export or restore a full JSON backup"
+            onPress={() => router.push('/backup')}
           />
           <Item
             icon="download-outline"
