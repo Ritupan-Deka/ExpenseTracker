@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { View, Text, ScrollView, StyleSheet } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
+import { useRouter } from 'expo-router';
 import Colors from '../../constants/Colors';
 import CommonStyles from '../../constants/CommonStyles';
 import Bars from '../../components/Bars';
@@ -10,6 +11,7 @@ import { dayOf, formatMoney, monthName, shiftMonth, toDateInput, totals } from '
 import { useData } from '../../lib/useData';
 
 export default function ReportsScreen() {
+  const router = useRouter();
   const { entries, loading, failed } = useData();
   const thisMonth = toDateInput(new Date()).slice(0, 7);
   const [month, setMonth] = useState(thisMonth);
@@ -65,20 +67,31 @@ export default function ReportsScreen() {
         />
 
         <Text role="heading" style={[CommonStyles.section, styles.section]}>Where it went</Text>
-        {current.byCategory.map(([name, amount]) => (
-          <View key={name} style={styles.category}>
-            <CategoryIcon entry={{ category: name }} />
-            <View style={styles.categoryDetails}>
-              <View style={styles.categoryRow}>
-                <Text style={styles.categoryName}>{name}</Text>
-                <Text style={styles.categoryName}>{formatMoney(amount)}</Text>
+        {current.byCategory.map(([name, amount]) => {
+          const share = Math.round((amount / current.expenses) * 100);
+          return (
+            <TouchableOpacity
+              key={name}
+              role="link"
+              accessibilityLabel={`${name}, ${formatMoney(amount)}, ${share}% of spending`}
+              style={styles.category}
+              onPress={() => router.navigate({ pathname: '/activity', params: { month, type: 'Expense', search: name } })}
+            >
+              <CategoryIcon entry={{ category: name }} />
+              <View style={styles.categoryDetails}>
+                <View style={styles.categoryRow}>
+                  <Text style={styles.categoryName}>
+                    {name} <Text style={styles.categoryShare}>({share}%)</Text>
+                  </Text>
+                  <Text style={styles.categoryName}>{formatMoney(amount)}</Text>
+                </View>
+                <View style={styles.track}>
+                  <View style={[styles.bar, { width: `${(amount / current.expenses) * 100}%` }]} />
+                </View>
               </View>
-              <View style={styles.track}>
-                <View style={[styles.bar, { width: `${(amount / current.expenses) * 100}%` }]} />
-              </View>
-            </View>
-          </View>
-        ))}
+            </TouchableOpacity>
+          );
+        })}
         {!loading && !failed && current.byCategory.length === 0 && (
           <Text style={styles.none}>No spending in {monthName(month)}.</Text>
         )}
@@ -153,6 +166,10 @@ const styles = StyleSheet.create({
   categoryName: {
     fontSize: 16,
     color: Colors.text,
+  },
+  categoryShare: {
+    fontSize: 14,
+    color: Colors.secondary,
   },
   track: {
     height: 8,

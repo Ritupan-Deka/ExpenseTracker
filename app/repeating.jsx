@@ -3,6 +3,7 @@ import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-nati
 import { useRouter } from 'expo-router';
 import Colors from '../constants/Colors';
 import CommonStyles from '../constants/CommonStyles';
+import ConfirmDialog from '../components/ConfirmDialog';
 import { CategoryIcon } from '../components/EntryRow';
 import Header from '../components/Header';
 import SuccessToast from '../components/SuccessToast';
@@ -15,8 +16,12 @@ export default function RepeatingScreen() {
   const router = useRouter();
   const { repeats, loading, failed, reload } = useData();
   const [toastVisible, setToastVisible] = useState(false);
+  const [pendingStop, setPendingStop] = useState(null);
 
-  const stop = async (id) => {
+  const confirmStop = async () => {
+    const id = pendingStop?.id;
+    setPendingStop(null);
+    if (!id) return;
     try {
       await updateData((data) => ({ ...data, repeats: data.repeats.filter((repeat) => repeat.id !== id) }));
       await reload();
@@ -29,6 +34,14 @@ export default function RepeatingScreen() {
   return (
     <View style={styles.screen}>
       <SuccessToast visible={toastVisible} message="Failed to stop this entry" isError onHide={() => setToastVisible(false)} />
+      <ConfirmDialog
+        visible={!!pendingStop}
+        title="Stop repeating?"
+        confirmLabel="Stop"
+        message={pendingStop ? `Stop adding "${pendingStop.description}" automatically? Existing entries will be kept.` : ''}
+        onConfirm={confirmStop}
+        onCancel={() => setPendingStop(null)}
+      />
       <Header title="Repeating entries" back="chevron-back" />
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
         {repeats.map((repeat) => (
@@ -38,7 +51,7 @@ export default function RepeatingScreen() {
               <Text numberOfLines={1} style={styles.name}>{repeat.description}, {formatMoney(repeat.amount)}</Text>
               <Text style={styles.note}>Every {repeat.every}, next {dayLabel(nextDay(repeat))}</Text>
             </View>
-            <TouchableOpacity role="button" aria-label={`Stop ${repeat.description}`} style={styles.stop} onPress={() => stop(repeat.id)}>
+            <TouchableOpacity role="button" aria-label={`Stop ${repeat.description}`} style={styles.stop} onPress={() => setPendingStop(repeat)}>
               <Text style={styles.stopText}>Stop</Text>
             </TouchableOpacity>
           </View>

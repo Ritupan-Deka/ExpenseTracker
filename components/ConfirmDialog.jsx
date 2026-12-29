@@ -3,7 +3,7 @@ import { Modal, View, Text, StyleSheet, TouchableOpacity, Animated } from 'react
 import { Ionicons } from '@expo/vector-icons';
 import Colors from '../constants/Colors';
 
-export default function ConfirmDialog({ visible, message, onConfirm, onCancel }) {
+export default function ConfirmDialog({ visible, title = 'Confirm Delete', message, confirmLabel = 'Delete', onConfirm, onCancel }) {
     const opacity = React.useRef(new Animated.Value(0)).current;
 
     useEffect(() => {
@@ -27,14 +27,14 @@ export default function ConfirmDialog({ visible, message, onConfirm, onCancel })
             <Animated.View style={[styles.overlay, { opacity }]}>
                 <View style={styles.dialog}>
                     <Ionicons name="alert-circle" size={36} color={Colors.error} style={styles.icon} />
-                    <Text style={styles.title}>Confirm Delete</Text>
+                    <Text style={styles.title}>{title}</Text>
                     <Text style={styles.message}>{message}</Text>
                     <View style={styles.actions}>
                         <TouchableOpacity role="button" style={[styles.button, styles.cancel]} onPress={onCancel}>
                             <Text style={[styles.buttonText, styles.cancelText]}>Cancel</Text>
                         </TouchableOpacity>
                         <TouchableOpacity role="button" style={[styles.button, styles.confirm]} onPress={onConfirm}>
-                            <Text style={styles.buttonText}>Delete</Text>
+                            <Text style={styles.buttonText}>{confirmLabel}</Text>
                         </TouchableOpacity>
                     </View>
                 </View>

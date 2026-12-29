@@ -90,6 +90,7 @@ export default function AddEntryScreen() {
     const entry = usual.find((e) => e.description === name);
     setDescription(entry.description);
     setCategory(categoryOf(entry));
+    setCategoryPicked(true);
     if (!amount || amount === filledAmount.current) {
       filledAmount.current = entry.amount.toString();
       setAmount(filledAmount.current);
